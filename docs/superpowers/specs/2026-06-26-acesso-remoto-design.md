@@ -16,7 +16,7 @@ entre as duas máquinas e transferir arquivos. A conectividade entre as máquina
   tem um IP alcançável. Não há necessidade de servidor de relay nem de atravessar
   NAT/firewall — a VPN resolve isso.
 - **Sistemas operacionais:** somente Windows, dos dois lados.
-- **Stack:** C# / .NET. Interface gráfica em WPF (ou WinForms).
+- **Stack:** C# / .NET. Interface gráfica em WPF.
 - **Modelo de acesso:** supervisionado (attended). Ninguém entra sem o cliente
   autorizar na hora, via senha de sessão.
 - **Segurança de transporte:** o tráfego trafega dentro do túnel da VPN, portanto
