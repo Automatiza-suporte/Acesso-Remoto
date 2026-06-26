@@ -1261,7 +1261,7 @@ public class RemoteCoordinatesTests
     {
         Assert.Equal(0, RemoteCoordinates.ToAbsolute(0, 1920));
         Assert.Equal(65535, RemoteCoordinates.ToAbsolute(1919, 1920));
-        Assert.Equal(32768, RemoteCoordinates.ToAbsolute(960, 1920));
+        Assert.Equal(32785, RemoteCoordinates.ToAbsolute(960, 1920)); // round(960*65535/1919)
     }
 }
 ```
