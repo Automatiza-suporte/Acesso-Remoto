@@ -1,0 +1,65 @@
+using RemoteAccess.Common.Messages;
+
+namespace RemoteAccess.Common.Files;
+
+/// <summary>Consumes file-transfer messages and writes the result to a destination directory.</summary>
+public sealed class FileReceiver
+{
+    private readonly string _destinationDir;
+    private string? _fileName;
+    private readonly MemoryStream _buffer = new();
+
+    public FileReceiver(string destinationDir) => _destinationDir = destinationDir;
+
+    /// <summary>True if the most recently completed transfer matched its checksum.</summary>
+    public bool LastTransferVerified { get; private set; }
+
+    /// <summary>
+    /// Feeds one message in. Returns the saved file path when a transfer completes
+    /// (on FileEnd), otherwise null.
+    /// </summary>
+    public string? Accept(IMessage message)
+    {
+        switch (message)
+        {
+            case FileOfferMessage offer:
+                _fileName = SanitizeName(offer.FileName);
+                _buffer.SetLength(0);
+                return null;
+
+            case FileChunkMessage chunk:
+                _buffer.Write(chunk.Data, 0, chunk.Data.Length);
+                return null;
+
+            case FileEndMessage end:
+                return Complete(end.Sha256Hex);
+
+            default:
+                return null;
+        }
+    }
+
+    private string? Complete(string expectedHash)
+    {
+        byte[] content = _buffer.ToArray();
+        LastTransferVerified = string.Equals(
+            Hashing.Sha256Hex(content), expectedHash, StringComparison.OrdinalIgnoreCase);
+
+        if (!LastTransferVerified)
+            return null; // discard corrupt transfer
+
+        Directory.CreateDirectory(_destinationDir);
+        string path = Path.Combine(_destinationDir, _fileName ?? "received.bin");
+        File.WriteAllBytes(path, content);
+        return path;
+    }
+
+    private static string SanitizeName(string name)
+    {
+        // Strip any path components and invalid chars to avoid path traversal.
+        string baseName = Path.GetFileName(name);
+        foreach (char c in Path.GetInvalidFileNameChars())
+            baseName = baseName.Replace(c, '_');
+        return string.IsNullOrWhiteSpace(baseName) ? "received.bin" : baseName;
+    }
+}
