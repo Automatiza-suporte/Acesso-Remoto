@@ -12,3 +12,8 @@ OS-bound parts that unit tests cannot cover. Run on a real Windows machine.
 - [ ] Mouse move places the cursor at the matching screen location.
 - [ ] Left/right/middle click, drag (button held while moving), and wheel scroll all work.
 - [ ] Keyboard: typing letters, and modifier combos (Ctrl+C, Alt+Tab, Shift) work.
+
+## Session (HostConnection)
+- [ ] Start the Host; a test client connecting with the correct password gets ScreenInfo and frames.
+- [ ] Wrong password is rejected and the connection closes.
+- [ ] Killing the client mid-session returns the Host to "Sessão encerrada." without crashing.
