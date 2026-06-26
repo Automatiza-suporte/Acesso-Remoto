@@ -19,4 +19,12 @@ public class PayloadIoTests
         byte[] bytes = { 1, 0, 0, 0, 99 };
         Assert.Throws<InvalidDataException>(() => PayloadIo.Read<int>(bytes, r => r.ReadInt32()));
     }
+
+    [Fact]
+    public void ReadBytes_Throws_On_Negative_Length_Prefix()
+    {
+        // little-endian -1 = { 0xFF, 0xFF, 0xFF, 0xFF }
+        byte[] bytes = { 0xFF, 0xFF, 0xFF, 0xFF };
+        Assert.Throws<InvalidDataException>(() => PayloadIo.Read<byte[]>(bytes, r => r.ReadBytes()));
+    }
 }

@@ -37,6 +37,14 @@ public class RemoteCoordinatesTests
     }
 
     [Fact]
+    public void ViewerToRemote_Returns_Origin_For_NonPositive_Remote_Dimensions()
+    {
+        var (x, y) = RemoteCoordinates.ViewerToRemote(10, 10, 800, 600, 0, 1080);
+        Assert.Equal(0, x);
+        Assert.Equal(0, y);
+    }
+
+    [Fact]
     public void ToAbsolute_Maps_Endpoints_And_Midpoint()
     {
         Assert.Equal(0, RemoteCoordinates.ToAbsolute(0, 1920));
