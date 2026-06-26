@@ -1,0 +1,8 @@
+# Companion visual do brainstorming
+.superpowers/
+
+# .NET build
+bin/
+obj/
+*.user
+.vs/
