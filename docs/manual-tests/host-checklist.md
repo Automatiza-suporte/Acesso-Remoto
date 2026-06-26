@@ -17,3 +17,8 @@ OS-bound parts that unit tests cannot cover. Run on a real Windows machine.
 - [ ] Start the Host; a test client connecting with the correct password gets ScreenInfo and frames.
 - [ ] Wrong password is rejected and the connection closes.
 - [ ] Killing the client mid-session returns the Host to "Sessão encerrada." without crashing.
+
+## UI (MainWindow)
+- [ ] On launch, the window lists the VPN IPv4 address(es) with :7890 and shows a 6-digit password.
+- [ ] Status updates through "Aguardando conexão..." -> "Conectado." -> "Sessão encerrada."
+- [ ] After a session ends, a new password is shown and the Host accepts a new connection.
