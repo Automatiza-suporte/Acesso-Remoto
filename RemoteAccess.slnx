@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RemoteAccess.Common/RemoteAccess.Common.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RemoteAccess.Common.Tests/RemoteAccess.Common.Tests.csproj" />
+  </Folder>
+</Solution>
