@@ -8,7 +8,7 @@ public static class RemoteCoordinates
         int displayWidth, int displayHeight,
         int remoteWidth, int remoteHeight)
     {
-        if (displayWidth <= 0 || displayHeight <= 0)
+        if (displayWidth <= 0 || displayHeight <= 0 || remoteWidth <= 0 || remoteHeight <= 0)
             return (0, 0);
 
         int x = (int)Math.Round((double)viewerX / displayWidth * remoteWidth);

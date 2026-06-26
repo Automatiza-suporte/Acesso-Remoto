@@ -51,4 +51,29 @@ public class ProtocolTests
         using var stream = new MemoryStream(truncated);
         await Assert.ThrowsAsync<EndOfStreamException>(() => Protocol.ReadAsync(stream));
     }
+
+    [Fact]
+    public async Task Read_Throws_On_Zero_Length_Prefix()
+    {
+        // length prefix of 0 is invalid: a frame must carry at least the type byte
+        byte[] zeroLength = { 0, 0, 0, 0 };
+        using var stream = new MemoryStream(zeroLength);
+        await Assert.ThrowsAsync<InvalidDataException>(() => Protocol.ReadAsync(stream));
+    }
+
+    [Fact]
+    public async Task Read_Throws_When_Length_Prefix_Exceeds_MaxMessageSize()
+    {
+        // big-endian length prefix of MaxMessageSize + 1, detected before reading a body
+        long oversize = (long)Protocol.MaxMessageSize + 1;
+        byte[] prefix =
+        {
+            (byte)((oversize >> 24) & 0xFF),
+            (byte)((oversize >> 16) & 0xFF),
+            (byte)((oversize >> 8) & 0xFF),
+            (byte)(oversize & 0xFF),
+        };
+        using var stream = new MemoryStream(prefix);
+        await Assert.ThrowsAsync<InvalidDataException>(() => Protocol.ReadAsync(stream));
+    }
 }

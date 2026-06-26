@@ -3,6 +3,10 @@ using System.Buffers.Binary;
 namespace RemoteAccess.Common;
 
 /// <summary>Length-prefixed message framing over a byte stream.</summary>
+/// <remarks>
+/// Mixed-endian convention (intentional): the 4-byte frame length is big-endian, while message
+/// payloads (serialized via PayloadIo/BinaryWriter) are little-endian. Any non-.NET client must follow both.
+/// </remarks>
 public static class Protocol
 {
     /// <summary>Hard cap so a malformed length cannot allocate unbounded memory (64 MB).</summary>
