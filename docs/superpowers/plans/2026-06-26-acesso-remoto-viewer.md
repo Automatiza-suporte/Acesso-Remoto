@@ -767,6 +767,24 @@ public sealed class ViewerConnection : IDisposable
     public Task SendMouseAsync(MouseInputMessage msg) => _channel!.SendAsync(msg);
     public Task SendKeyAsync(KeyInputMessage msg) => _channel!.SendAsync(msg);
 
+    /// <summary>
+    /// Sends a heartbeat every 3s so the Host's read-timeout watchdog does not tear down an
+    /// idle-but-alive session. Run alongside <see cref="ReceiveLoopAsync"/>.
+    /// </summary>
+    public async Task HeartbeatLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3), ct);
+                await _channel!.SendAsync(new HeartbeatMessage(), ct);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (IOException) { }
+    }
+
     /// <summary>Reports a local clipboard change to the host (suppressing echo via the service).</summary>
     public async Task OnLocalClipboardChangedAsync()
     {
@@ -1001,6 +1019,7 @@ public partial class RemoteWindow : Window
         _bitmap = new WriteableBitmap(frame.Width, frame.Height, 96, 96, PixelFormats.Bgra32, null);
         ScreenImage.Source = _bitmap;
         _ = _connection.ReceiveLoopAsync(_cts.Token);
+        _ = _connection.HeartbeatLoopAsync(_cts.Token); // keeps the Host's read watchdog satisfied
         Focus();
     }
 
