@@ -1,0 +1,14 @@
+<Window x:Class="RemoteAccess.Viewer.ConnectWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Acesso Remoto — Conectar" Height="240" Width="360"
+        WindowStartupLocation="CenterScreen">
+    <StackPanel Margin="20">
+        <TextBlock Text="IP do cliente (VPN):"/>
+        <TextBox x:Name="HostBox" Margin="0,2,0,10"/>
+        <TextBlock Text="Senha da sessão:"/>
+        <TextBox x:Name="PasswordBox" Margin="0,2,0,10"/>
+        <Button x:Name="ConnectButton" Content="Conectar" Height="32" Click="OnConnectClick"/>
+        <TextBlock x:Name="StatusText" Foreground="Gray" Margin="0,10,0,0" TextWrapping="Wrap"/>
+    </StackPanel>
+</Window>

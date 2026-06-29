@@ -1,0 +1,16 @@
+<Window x:Class="RemoteAccess.Viewer.RemoteWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Acesso Remoto — Sessão" Height="700" Width="1000"
+        WindowStartupLocation="CenterScreen" Focusable="True">
+    <DockPanel>
+        <ToolBar DockPanel.Dock="Top">
+            <Button x:Name="SendFileButton" Content="Enviar arquivo" Click="OnSendFileClick"/>
+            <Separator/>
+            <TextBlock x:Name="StatusText" VerticalAlignment="Center" Margin="8,0"/>
+        </ToolBar>
+        <Image x:Name="ScreenImage" Stretch="Uniform"
+               MouseMove="OnMouseMove" MouseDown="OnMouseChange" MouseUp="OnMouseChange"
+               MouseWheel="OnMouseWheel"/>
+    </DockPanel>
+</Window>
