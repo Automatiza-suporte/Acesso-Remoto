@@ -2,6 +2,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
+using RemoteAccess.Common;
 using RemoteAccess.Common.ClipboardSync;
 using RemoteAccess.Common.Files;
 using RemoteAccess.Common.Messages;
@@ -22,9 +23,10 @@ public sealed class HostConnection
     private readonly int _quality;
     private readonly int _targetFps;
     private readonly string _downloadDir;
+    private readonly TimeSpan _readTimeout;
 
     public HostConnection(int port, string password, string downloadDir,
-        int tileSize = 256, int quality = 75, int targetFps = 15)
+        int tileSize = 256, int quality = 75, int targetFps = 15, TimeSpan? readTimeout = null)
     {
         _port = port;
         _password = password;
@@ -32,6 +34,7 @@ public sealed class HostConnection
         _tileSize = tileSize;
         _quality = quality;
         _targetFps = targetFps;
+        _readTimeout = readTimeout ?? TimeSpan.FromSeconds(10);
     }
 
     public event Action<string>? StatusChanged;
@@ -114,7 +117,21 @@ public sealed class HostConnection
         {
             while (!ct.IsCancellationRequested)
             {
-                var msg = await channel.ReceiveAsync(ct);
+                IMessage? msg;
+                using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    readCts.CancelAfter(_readTimeout);
+                    try
+                    {
+                        msg = await channel.ReceiveAsync(readCts.Token);
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        StatusChanged?.Invoke("Conexão perdida (sem resposta).");
+                        break; // read timed out: peer presumed gone
+                    }
+                }
+
                 if (msg is null) break; // clean EOF
 
                 switch (msg)
@@ -130,6 +147,10 @@ public sealed class HostConnection
         }
         catch (OperationCanceledException) { }
         catch (IOException) { }
+        catch (Exception)
+        {
+            StatusChanged?.Invoke("Erro de protocolo. Sessão encerrada.");
+        }
         finally { sessionCts.Cancel(); }
     }
 }

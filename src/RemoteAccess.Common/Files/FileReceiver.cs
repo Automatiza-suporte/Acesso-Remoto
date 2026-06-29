@@ -8,6 +8,7 @@ public sealed class FileReceiver
     private readonly string _destinationDir;
     private string? _fileName;
     private readonly MemoryStream _buffer = new();
+    private bool _receiving;
 
     public FileReceiver(string destinationDir) => _destinationDir = destinationDir;
 
@@ -23,15 +24,18 @@ public sealed class FileReceiver
         switch (message)
         {
             case FileOfferMessage offer:
+                _receiving = true;
                 _fileName = SanitizeName(offer.FileName);
                 _buffer.SetLength(0);
                 return null;
 
             case FileChunkMessage chunk:
+                if (!_receiving) return null;
                 _buffer.Write(chunk.Data, 0, chunk.Data.Length);
                 return null;
 
             case FileEndMessage end:
+                if (!_receiving) return null;
                 return Complete(end.Sha256Hex);
 
             default:
@@ -41,6 +45,7 @@ public sealed class FileReceiver
 
     private string? Complete(string expectedHash)
     {
+        _receiving = false;
         byte[] content = _buffer.ToArray();
         LastTransferVerified = string.Equals(
             Hashing.Sha256Hex(content), expectedHash, StringComparison.OrdinalIgnoreCase);

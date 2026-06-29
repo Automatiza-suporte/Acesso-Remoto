@@ -61,4 +61,18 @@ public class FileTransferTests
         }
         finally { Directory.Delete(destDir, recursive: true); }
     }
+
+    [Fact]
+    public void Receiver_Ignores_Chunk_And_End_Without_Offer()
+    {
+        string destDir = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var receiver = new FileReceiver(destDir);
+            Assert.Null(receiver.Accept(new FileChunkMessage(0, new byte[] { 1, 2 })));
+            Assert.Null(receiver.Accept(new FileEndMessage("deadbeef")));
+            Assert.False(receiver.LastTransferVerified);
+        }
+        finally { Directory.Delete(destDir, recursive: true); }
+    }
 }
