@@ -16,6 +16,17 @@ public partial class RemoteWindow : Window
     private WriteableBitmap? _bitmap;
     private readonly CancellationTokenSource _cts = new();
 
+    // --- Clipboard change notification (Win32) ---
+    private const int WM_CLIPBOARDUPDATE = 0x031D;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool AddClipboardFormatListener(IntPtr hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+
+    private System.Windows.Interop.HwndSource? _hwndSource;
+
     public RemoteWindow(ViewerConnection connection)
     {
         InitializeComponent();
@@ -26,7 +37,16 @@ public partial class RemoteWindow : Window
         _connection.Disconnected += () => Dispatcher.Invoke(ReturnToConnect);
 
         Loaded += OnLoaded;
-        Closed += (_, _) => { _cts.Cancel(); _connection.Dispose(); };
+        Closed += (_, _) =>
+        {
+            _cts.Cancel();
+            if (_hwndSource is not null)
+            {
+                RemoveClipboardFormatListener(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                _hwndSource.RemoveHook(WndProc);
+            }
+            _connection.Dispose();
+        };
         KeyDown += (_, e) => SendKey(e, isDown: true);
         KeyUp += (_, e) => SendKey(e, isDown: false);
     }
@@ -39,6 +59,22 @@ public partial class RemoteWindow : Window
         _ = _connection.ReceiveLoopAsync(_cts.Token);
         _ = _connection.HeartbeatLoopAsync(_cts.Token); // keeps the Host's read watchdog satisfied
         Focus();
+        HookClipboard();
+    }
+
+    private void HookClipboard()
+    {
+        var helper = new System.Windows.Interop.WindowInteropHelper(this);
+        _hwndSource = System.Windows.Interop.HwndSource.FromHwnd(helper.Handle);
+        _hwndSource?.AddHook(WndProc);
+        AddClipboardFormatListener(helper.Handle);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_CLIPBOARDUPDATE)
+            _ = _connection.OnLocalClipboardChangedAsync();
+        return IntPtr.Zero;
     }
 
     private void OnFrameUpdated()
