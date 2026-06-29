@@ -1,8 +1,10 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/RemoteAccess.Common/RemoteAccess.Common.csproj" />
+    <Project Path="src/RemoteAccess.Host/RemoteAccess.Host.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/RemoteAccess.Common.Tests/RemoteAccess.Common.Tests.csproj" />
+    <Project Path="tests/RemoteAccess.Host.Tests/RemoteAccess.Host.Tests.csproj" />
   </Folder>
 </Solution>
