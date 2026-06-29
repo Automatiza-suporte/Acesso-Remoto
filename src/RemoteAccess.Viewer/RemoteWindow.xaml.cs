@@ -26,6 +26,7 @@ public partial class RemoteWindow : Window
     private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
 
     private System.Windows.Interop.HwndSource? _hwndSource;
+    private IntPtr _hwnd;
 
     public RemoteWindow(ViewerConnection connection)
     {
@@ -42,7 +43,7 @@ public partial class RemoteWindow : Window
             _cts.Cancel();
             if (_hwndSource is not null)
             {
-                RemoveClipboardFormatListener(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                RemoveClipboardFormatListener(_hwnd);
                 _hwndSource.RemoveHook(WndProc);
             }
             _connection.Dispose();
@@ -65,6 +66,7 @@ public partial class RemoteWindow : Window
     private void HookClipboard()
     {
         var helper = new System.Windows.Interop.WindowInteropHelper(this);
+        _hwnd = helper.Handle;
         _hwndSource = System.Windows.Interop.HwndSource.FromHwnd(helper.Handle);
         _hwndSource?.AddHook(WndProc);
         AddClipboardFormatListener(helper.Handle);
@@ -99,16 +101,11 @@ public partial class RemoteWindow : Window
         if (frame is null) return;
 
         Point p = e.GetPosition(ScreenImage);
-        // The Image uses Uniform stretch; map against the rendered content size.
-        double displayW = ScreenImage.ActualWidth;
-        double displayH = ScreenImage.ActualHeight;
-        if (displayW <= 0 || displayH <= 0) return;
-
-        var buttons = CurrentButtons(e);
-        var msg = InputTranslator.TranslateMouse(
-            (int)p.X, (int)p.Y, (int)displayW, (int)displayH,
-            frame.Width, frame.Height, buttons, wheelDelta);
-        _ = _connection.SendMouseAsync(msg);
+        var msg = InputTranslator.TranslatePointer(
+            p.X, p.Y, ScreenImage.ActualWidth, ScreenImage.ActualHeight,
+            frame.Width, frame.Height, CurrentButtons(e), wheelDelta);
+        if (msg is not null)
+            FireAndForget(_connection.SendMouseAsync(msg));
     }
 
     private static MouseButtons CurrentButtons(MouseEventArgs e)
@@ -123,7 +120,7 @@ public partial class RemoteWindow : Window
     private void SendKey(KeyEventArgs e, bool isDown)
     {
         int vk = KeyInterop.VirtualKeyFromKey(e.Key == Key.System ? e.SystemKey : e.Key);
-        _ = _connection.SendKeyAsync(InputTranslator.TranslateKey(vk, isDown));
+        FireAndForget(_connection.SendKeyAsync(InputTranslator.TranslateKey(vk, isDown)));
         e.Handled = true;
     }
 
@@ -131,8 +128,11 @@ public partial class RemoteWindow : Window
     {
         var dialog = new OpenFileDialog();
         if (dialog.ShowDialog() == true)
-            _ = _connection.SendFileAsync(dialog.FileName);
+            FireAndForget(_connection.SendFileAsync(dialog.FileName));
     }
+
+    private static void FireAndForget(Task task) =>
+        task.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
 
     private void ReturnToConnect()
     {

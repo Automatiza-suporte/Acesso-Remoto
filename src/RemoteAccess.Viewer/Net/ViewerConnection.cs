@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
+using RemoteAccess.Common;
 using RemoteAccess.Common.ClipboardSync;
 using RemoteAccess.Common.Files;
 using RemoteAccess.Common.Messages;
@@ -68,16 +69,35 @@ public sealed class ViewerConnection : IDisposable
         return true;
     }
 
-    /// <summary>Runs the receive loop until the connection closes or is cancelled.</summary>
     public async Task ReceiveLoopAsync(CancellationToken ct)
     {
         var watchdog = new HeartbeatWatchdog();
         watchdog.Touch(DateTime.UtcNow);
+        var checkInterval = TimeSpan.FromSeconds(4);
+        var staleTimeout = TimeSpan.FromSeconds(10);
         try
         {
             while (!ct.IsCancellationRequested)
             {
-                var msg = await _channel!.ReceiveAsync(ct);
+                IMessage? msg;
+                using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    readCts.CancelAfter(checkInterval);
+                    try
+                    {
+                        msg = await _channel!.ReceiveAsync(readCts.Token);
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        if (watchdog.IsStale(DateTime.UtcNow, staleTimeout))
+                        {
+                            StatusChanged?.Invoke("Conexão perdida (host sem resposta).");
+                            break;
+                        }
+                        continue; // no message this interval, but host still within tolerance
+                    }
+                }
+
                 if (msg is null) break;
                 watchdog.Touch(DateTime.UtcNow);
 
@@ -102,6 +122,10 @@ public sealed class ViewerConnection : IDisposable
         }
         catch (OperationCanceledException) { }
         catch (IOException) { }
+        catch (Exception)
+        {
+            StatusChanged?.Invoke("Erro de protocolo. Sessão encerrada.");
+        }
         finally { Disconnected?.Invoke(); }
     }
 

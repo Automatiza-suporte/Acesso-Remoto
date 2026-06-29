@@ -33,4 +33,31 @@ public class InputTranslatorTests
         Assert.Equal(0x41, down.VirtualKey);
         Assert.True(down.IsDown);
     }
+
+    [Fact]
+    public void TranslatePointer_Maps_Center_With_Matching_Aspect()
+    {
+        var msg = InputTranslator.TranslatePointer(960, 540, 1920, 1080, 1920, 1080, MouseButtons.None, 0);
+        Assert.NotNull(msg);
+        Assert.Equal(960, msg!.X);
+        Assert.Equal(540, msg.Y);
+    }
+
+    [Fact]
+    public void TranslatePointer_Maps_Center_With_Pillarbox()
+    {
+        // 2:1 element, 16:9 remote -> bars on left/right; center still maps to remote center.
+        var msg = InputTranslator.TranslatePointer(1000, 500, 2000, 1000, 1920, 1080, MouseButtons.None, 0);
+        Assert.NotNull(msg);
+        Assert.Equal(960, msg!.X);
+        Assert.Equal(540, msg.Y);
+    }
+
+    [Fact]
+    public void TranslatePointer_Returns_Null_On_Letterbox_Bar()
+    {
+        // x=50 is within the ~111px left bar -> outside content.
+        var msg = InputTranslator.TranslatePointer(50, 500, 2000, 1000, 1920, 1080, MouseButtons.None, 0);
+        Assert.Null(msg);
+    }
 }

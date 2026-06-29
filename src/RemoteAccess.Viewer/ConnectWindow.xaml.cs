@@ -19,28 +19,32 @@ public partial class ConnectWindow : Window
         string downloads = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AcessoRemoto");
 
-        var connection = new ViewerConnection(host, port, PasswordBox.Text.Trim(), downloads);
+        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var connection = new ViewerConnection(host, port, PasswordBox.Password.Trim(), downloads);
         connection.StatusChanged += s => Dispatcher.Invoke(() => StatusText.Text = s);
 
         try
         {
-            var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             if (await connection.ConnectAsync(cts.Token))
             {
-                var remote = new RemoteWindow(connection);
+                var remote = new RemoteWindow(connection); // ownership transferred to the window
                 remote.Show();
                 Close();
                 return;
             }
+            connection.Dispose(); // auth failure
         }
         catch (OperationCanceledException)
         {
+            connection.Dispose();
             StatusText.Text = "Tempo de conexão esgotado.";
         }
         catch (Exception ex)
         {
+            connection.Dispose();
             StatusText.Text = $"Falha ao conectar: {ex.Message}";
         }
+        finally { cts.Dispose(); }
 
         ConnectButton.IsEnabled = true;
     }
