@@ -46,16 +46,21 @@ public sealed class FileReceiver
     private string? Complete(string expectedHash)
     {
         _receiving = false;
-        byte[] content = _buffer.ToArray();
+        byte[] buffer = _buffer.GetBuffer();
+        int length = (int)_buffer.Length;
         LastTransferVerified = string.Equals(
-            Hashing.Sha256Hex(content), expectedHash, StringComparison.OrdinalIgnoreCase);
+            Hashing.Sha256Hex(buffer.AsSpan(0, length)), expectedHash, StringComparison.OrdinalIgnoreCase);
 
         if (!LastTransferVerified)
-            return null; // discard corrupt transfer
+            return null;
 
         Directory.CreateDirectory(_destinationDir);
         string path = Path.Combine(_destinationDir, _fileName ?? "received.bin");
-        File.WriteAllBytes(path, content);
+        using (var fs = File.Create(path))
+        {
+            _buffer.Position = 0;
+            _buffer.CopyTo(fs);
+        }
         return path;
     }
 

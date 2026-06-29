@@ -15,6 +15,8 @@ public static class AuthHandshake
         MessageChannel channel, string expectedPassword, CancellationToken ct = default)
     {
         IMessage? first = await channel.ReceiveAsync(ct);
+        if (first is null)
+            return false; // peer closed before authenticating — nothing to reply to
         bool ok = first is AuthRequestMessage auth && FixedTimeEquals(auth.Password, expectedPassword);
         await channel.SendAsync(new AuthResultMessage(ok), ct);
         return ok;

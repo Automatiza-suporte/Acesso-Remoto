@@ -51,4 +51,13 @@ public class AuthHandshakeTests
 
         Assert.False(ok);
     }
+
+    [Fact]
+    public async Task Eof_Before_Auth_Returns_False_Without_Throwing()
+    {
+        using var empty = new MemoryStream();
+        var channel = new MessageChannel(empty);
+        bool ok = await AuthHandshake.AuthenticateAsync(channel, "123456");
+        Assert.False(ok);
+    }
 }

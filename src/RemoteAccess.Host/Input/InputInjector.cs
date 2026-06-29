@@ -38,7 +38,7 @@ public sealed class InputInjector
         if (msg.WheelDelta != 0)
             inputs.Add(MouseWheel(msg.WheelDelta));
 
-        Send(inputs);
+        Send(inputs.ToArray());
     }
 
     public void Apply(KeyInputMessage msg)
@@ -55,7 +55,7 @@ public sealed class InputInjector
                 }
             }
         };
-        Send(new List<INPUT> { input });
+        Send(new[] { input });
     }
 
     private void AppendButtonTransitions(List<INPUT> inputs, MouseButtons now)
@@ -67,8 +67,8 @@ public sealed class InputInjector
 
     private void AppendTransition(List<INPUT> inputs, MouseButtons button, MouseButtons now, uint downFlag, uint upFlag)
     {
-        bool wasDown = _heldButtons.HasFlag(button) && button != MouseButtons.None;
-        bool isDown = now.HasFlag(button) && button != MouseButtons.None;
+        bool wasDown = _heldButtons.HasFlag(button);
+        bool isDown = now.HasFlag(button);
         if (isDown && !wasDown) inputs.Add(MouseFlags(downFlag));
         else if (!isDown && wasDown) inputs.Add(MouseFlags(upFlag));
     }
@@ -91,9 +91,9 @@ public sealed class InputInjector
         u = new InputUnion { mi = new MOUSEINPUT { mouseData = (uint)delta, dwFlags = MOUSEEVENTF_WHEEL } }
     };
 
-    private static void Send(List<INPUT> inputs)
+    private static void Send(INPUT[] inputs)
     {
-        if (inputs.Count == 0) return;
-        SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>());
+        if (inputs.Length == 0) return;
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
     }
 }

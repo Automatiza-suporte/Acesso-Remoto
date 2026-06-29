@@ -24,6 +24,7 @@ public sealed class HostConnection
     private readonly int _targetFps;
     private readonly string _downloadDir;
     private readonly TimeSpan _readTimeout;
+    private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(3);
 
     public HostConnection(int port, string password, string downloadDir,
         int tileSize = 256, int quality = 75, int targetFps = 15, TimeSpan? readTimeout = null)
@@ -76,11 +77,17 @@ public sealed class HostConnection
             await Task.WhenAll(
                 sendLoop.ContinueWith(_ => { }, TaskScheduler.Default),
                 recvLoop.ContinueWith(_ => { }, TaskScheduler.Default));
+
+            StatusChanged?.Invoke("Sessão encerrada.");
+        }
+        catch (OperationCanceledException) { }
+        catch (IOException)
+        {
+            StatusChanged?.Invoke("Conexão encerrada.");
         }
         finally
         {
             listener.Stop();
-            StatusChanged?.Invoke("Sessão encerrada.");
         }
     }
 
@@ -96,7 +103,7 @@ public sealed class HostConnection
                 foreach (var tileMsg in streamer.NextFrame())
                     await channel.SendAsync(tileMsg, ct);
 
-                if (DateTime.UtcNow - lastHeartbeat > TimeSpan.FromSeconds(3))
+                if (DateTime.UtcNow - lastHeartbeat > HeartbeatInterval)
                 {
                     await channel.SendAsync(new HeartbeatMessage(), ct);
                     lastHeartbeat = DateTime.UtcNow;
