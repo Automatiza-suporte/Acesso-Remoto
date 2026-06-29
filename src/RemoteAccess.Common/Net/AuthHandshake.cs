@@ -22,6 +22,17 @@ public static class AuthHandshake
         return ok;
     }
 
+    /// <summary>
+    /// Client side: sends the password and returns true if the server replies AuthResult(true).
+    /// </summary>
+    public static async Task<bool> AuthenticateClientAsync(
+        MessageChannel channel, string password, CancellationToken ct = default)
+    {
+        await channel.SendAsync(new AuthRequestMessage(password), ct);
+        var reply = await channel.ReceiveAsync(ct);
+        return reply is AuthResultMessage result && result.Ok;
+    }
+
     private static bool FixedTimeEquals(string a, string b)
     {
         byte[] ba = Encoding.UTF8.GetBytes(a);
