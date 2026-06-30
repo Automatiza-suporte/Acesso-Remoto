@@ -1,12 +1,12 @@
+using System.IO;
 using System.Windows;
+using RemoteAccess.Common.Relay;
 using RemoteAccess.Host.Net;
-using RemoteAccess.Host.Session;
 
 namespace RemoteAccess.Host;
 
 public partial class MainWindow : Window
 {
-    private const int Port = 7890;
     private readonly CancellationTokenSource _cts = new();
 
     public MainWindow()
@@ -18,32 +18,59 @@ public partial class MainWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        foreach (var addr in LocalAddresses.GetDisplayable())
-            AddressList.Items.Add($"{addr}:{Port}");
-
-        string password = SessionPassword.Generate(6);
-        PasswordText.Text = password;
-
-        string downloads = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AcessoRemoto");
-
-        var connection = new HostConnection(Port, password, downloads);
-        connection.StatusChanged += s => Dispatcher.Invoke(() => StatusText.Text = s);
-
+        Uri relayUri;
         try
         {
-            // Loop so a new session can start after one ends, with a fresh password.
-            while (!_cts.IsCancellationRequested)
-            {
-                await connection.RunAsync(_cts.Token);
-                if (_cts.IsCancellationRequested) break;
+            relayUri = new Uri(RelayConfig.Load().RelayUrl);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Configuração do relay inválida (relay.json): {ex.Message}";
+            return;
+        }
 
-                string next = SessionPassword.Generate(6);
-                PasswordText.Text = next;
-                connection = new HostConnection(Port, next, downloads);
-                connection.StatusChanged += s => Dispatcher.Invoke(() => StatusText.Text = s);
+        string downloads = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AcessoRemoto");
+        var connection = new HostConnection(downloads);
+        connection.StatusChanged += s => Dispatcher.Invoke(() => StatusText.Text = s);
+
+        while (!_cts.IsCancellationRequested)
+        {
+            RelaySessionResult? session = null;
+            try
+            {
+                PasswordText.Text = "—";
+                StatusText.Text = "Conectando ao relay...";
+
+                session = await RelayDialer.RegisterAndHandshakeAsync(
+                    relayUri,
+                    code => Dispatcher.Invoke(() =>
+                    {
+                        PasswordText.Text = code;
+                        StatusText.Text = "Aguardando o analista entrar...";
+                    }),
+                    _cts.Token);
+
+                bool confirmed = new SasWindow(session.Sas) { Owner = this }.ShowDialog() == true;
+                if (!confirmed)
+                {
+                    StatusText.Text = "Conexão cancelada (códigos não conferem).";
+                    session.Dispose();
+                    continue;
+                }
+
+                await connection.RunSessionAsync(session.Channel, _cts.Token);
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex)
+            {
+                Dispatcher.Invoke(() => StatusText.Text = $"Falha: {ex.Message}");
+                try { await Task.Delay(TimeSpan.FromSeconds(2), _cts.Token); } catch (OperationCanceledException) { break; }
+            }
+            finally
+            {
+                session?.Dispose();
             }
         }
-        catch (OperationCanceledException) { }
     }
 }
