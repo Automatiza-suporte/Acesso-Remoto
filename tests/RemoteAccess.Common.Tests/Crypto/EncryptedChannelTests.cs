@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Security.Cryptography;
 using RemoteAccess.Common;
 using RemoteAccess.Common.Crypto;
@@ -61,5 +62,25 @@ public class EncryptedChannelTests
         var viewer = new EncryptedChannel(viewerT, k, k);
         hostT.Close();
         Assert.Null(await viewer.ReceiveAsync());
+    }
+
+    [Fact]
+    public async Task Concurrent_Sends_All_Arrive_Intact()
+    {
+        var (host, viewer) = Pair();
+        const int n = 200;
+
+        var sends = Enumerable.Range(0, n)
+            .Select(i => Task.Run(() => host.SendAsync(new MouseInputMessage(i, i, MouseButtons.None, 0))))
+            .ToArray();
+        await Task.WhenAll(sends);
+
+        var seen = new HashSet<int>();
+        for (int i = 0; i < n; i++)
+        {
+            var msg = Assert.IsType<MouseInputMessage>(await viewer.ReceiveAsync());
+            seen.Add(msg.X);
+        }
+        Assert.Equal(n, seen.Count);
     }
 }

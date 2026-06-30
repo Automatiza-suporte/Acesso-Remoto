@@ -13,6 +13,7 @@ public sealed class EncryptedChannel : IMessageChannel, IDisposable
     private readonly IFrameTransport _transport;
     private readonly AeadCipher _sender;
     private readonly AeadCipher _receiver;
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
 
     public EncryptedChannel(IFrameTransport transport, byte[] sendKey, byte[] recvKey)
     {
@@ -21,14 +22,23 @@ public sealed class EncryptedChannel : IMessageChannel, IDisposable
         _receiver = new AeadCipher(recvKey);
     }
 
-    public Task SendAsync(IMessage message, CancellationToken ct = default)
+    public async Task SendAsync(IMessage message, CancellationToken ct = default)
     {
         byte[] payload = message.Serialize();
         var plain = new byte[1 + payload.Length];
         plain[0] = (byte)message.Type;
         payload.CopyTo(plain, 1);
-        byte[] sealedFrame = _sender.Seal(plain);
-        return _transport.SendAsync(sealedFrame, ct);
+
+        await _sendLock.WaitAsync(ct);
+        try
+        {
+            byte[] sealedFrame = _sender.Seal(plain);
+            await _transport.SendAsync(sealedFrame, ct);
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
     }
 
     public async Task<IMessage?> ReceiveAsync(CancellationToken ct = default)
@@ -45,5 +55,6 @@ public sealed class EncryptedChannel : IMessageChannel, IDisposable
     {
         _sender.Dispose();
         _receiver.Dispose();
+        _sendLock.Dispose();
     }
 }
