@@ -1,7 +1,7 @@
 namespace RemoteAccess.Common.Net;
 
 /// <summary>Typed send/receive of protocol messages over a stream. Sends are serialized with a lock.</summary>
-public sealed class MessageChannel
+public sealed class MessageChannel : IMessageChannel
 {
     private readonly Stream _stream;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
