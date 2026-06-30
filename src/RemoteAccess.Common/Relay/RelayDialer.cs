@@ -27,8 +27,9 @@ public static class RelayDialer
         }
         catch
         {
-            transport?.Dispose();
-            ws.Dispose();
+            // transport.Dispose() já fecha o WebSocket; só dispõe ws direto se o transporte não foi criado.
+            if (transport is not null) transport.Dispose();
+            else ws.Dispose();
             throw;
         }
     }
@@ -51,8 +52,9 @@ public static class RelayDialer
         }
         catch
         {
-            transport?.Dispose();
-            ws.Dispose();
+            // transport.Dispose() já fecha o WebSocket; só dispõe ws direto se o transporte não foi criado.
+            if (transport is not null) transport.Dispose();
+            else ws.Dispose();
             throw;
         }
     }

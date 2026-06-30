@@ -55,8 +55,7 @@ public partial class MainWindow : Window
                 if (!confirmed)
                 {
                     StatusText.Text = "Conexão cancelada (códigos não conferem).";
-                    session.Dispose();
-                    continue;
+                    continue; // o finally dispõe a sessão
                 }
 
                 await connection.RunSessionAsync(session.Channel, _cts.Token);
