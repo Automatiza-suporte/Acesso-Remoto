@@ -10,9 +10,12 @@ public sealed class LoopbackHarness : IAsyncDisposable
     private readonly TcpListener _listener;
     private readonly TcpClient _serverClient;
     private readonly TcpClient _clientClient;
+    private readonly CancellationTokenSource _timeoutCts = new(TimeSpan.FromSeconds(15));
 
     public MessageChannel Server { get; }
     public MessageChannel Client { get; }
+
+    public CancellationToken Timeout => _timeoutCts.Token;
 
     private LoopbackHarness(TcpListener listener, TcpClient serverSide, TcpClient clientSide)
     {
@@ -42,6 +45,7 @@ public sealed class LoopbackHarness : IAsyncDisposable
         _serverClient.Dispose();
         _clientClient.Dispose();
         _listener.Stop();
+        _timeoutCts.Dispose();
         return ValueTask.CompletedTask;
     }
 }

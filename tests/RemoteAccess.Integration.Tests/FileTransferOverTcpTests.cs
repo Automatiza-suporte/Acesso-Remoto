@@ -20,23 +20,25 @@ public class FileTransferOverTcpTests
             Task sender = Task.Run(async () =>
             {
                 foreach (var msg in new FileSender(chunkSize: 512).BuildMessages(src))
-                    await harness.Client.SendAsync(msg);
+                    await harness.Client.SendAsync(msg, harness.Timeout);
             });
 
-            // Receiver consumes until FileEnd yields a saved path.
-            var receiver = new FileReceiver(destDir);
-            string? savedPath = null;
-            while (savedPath is null)
+            try
             {
-                var msg = await harness.Server.ReceiveAsync();
-                Assert.NotNull(msg);
-                savedPath = receiver.Accept(msg!);
+                // Receiver consumes until FileEnd yields a saved path.
+                var receiver = new FileReceiver(destDir);
+                string? savedPath = null;
+                while (savedPath is null)
+                {
+                    var msg = await harness.Server.ReceiveAsync(harness.Timeout);
+                    Assert.NotNull(msg);
+                    savedPath = receiver.Accept(msg!);
+                }
+
+                Assert.True(receiver.LastTransferVerified);
+                Assert.Equal(content, File.ReadAllBytes(savedPath!));
             }
-
-            await sender;
-
-            Assert.True(receiver.LastTransferVerified);
-            Assert.Equal(content, File.ReadAllBytes(savedPath!));
+            finally { try { await sender; } catch { } }
         }
         finally
         {

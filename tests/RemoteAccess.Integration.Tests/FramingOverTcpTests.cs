@@ -21,17 +21,32 @@ public class FramingOverTcpTests
         Task sender = Task.Run(async () =>
         {
             foreach (var msg in sent)
-                await harness.Server.SendAsync(msg);
+                await harness.Server.SendAsync(msg, harness.Timeout);
         });
 
-        for (int i = 0; i < sent.Count; i++)
+        try
         {
-            var received = await harness.Client.ReceiveAsync();
-            Assert.NotNull(received);
-            Assert.Equal(sent[i].Type, received!.Type);
-        }
+            for (int i = 0; i < sent.Count; i++)
+            {
+                var received = await harness.Client.ReceiveAsync(harness.Timeout);
+                Assert.NotNull(received);
+                Assert.Equal(sent[i].Type, received!.Type);
 
-        await sender;
+                if (sent[i] is FrameTileMessage ft)
+                {
+                    var rt = Assert.IsType<FrameTileMessage>(received);
+                    Assert.Equal(ft.Region, rt.Region);
+                    Assert.Equal(ft.JpegBytes, rt.JpegBytes);
+                }
+                else if (sent[i] is MouseInputMessage mi)
+                {
+                    var rm = Assert.IsType<MouseInputMessage>(received);
+                    Assert.Equal(mi.X, rm.X);
+                    Assert.Equal(mi.Y, rm.Y);
+                }
+            }
+        }
+        finally { await sender; }
     }
 
     [Fact]
@@ -41,8 +56,8 @@ public class FramingOverTcpTests
         var original = new FrameTileMessage(new PixelRect(256, 128, 64, 64),
             Enumerable.Range(0, 4096).Select(i => (byte)(i % 256)).ToArray());
 
-        await harness.Server.SendAsync(original);
-        var received = Assert.IsType<FrameTileMessage>(await harness.Client.ReceiveAsync());
+        await harness.Server.SendAsync(original, harness.Timeout);
+        var received = Assert.IsType<FrameTileMessage>(await harness.Client.ReceiveAsync(harness.Timeout));
 
         Assert.Equal(original.Region, received.Region);
         Assert.Equal(original.JpegBytes, received.JpegBytes);
