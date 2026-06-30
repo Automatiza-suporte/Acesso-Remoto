@@ -1,5 +1,4 @@
 using System.IO;
-using System.Net.Sockets;
 using System.Runtime.Versioning;
 using RemoteAccess.Common;
 using RemoteAccess.Common.ClipboardSync;
@@ -10,26 +9,21 @@ using RemoteAccess.Viewer.Rendering;
 
 namespace RemoteAccess.Viewer.Net;
 
-/// <summary>Client connection to a Host: handshake, receive loop, and send helpers.</summary>
+/// <summary>Client connection to a Host: receive loop and send helpers over an already-established IMessageChannel.</summary>
 [SupportedOSPlatform("windows")]
 public sealed class ViewerConnection : IDisposable
 {
-    private readonly string _host;
-    private readonly int _port;
-    private readonly string _password;
+    private readonly IMessageChannel _channel;
+    private readonly IDisposable? _ownedTransport;
     private readonly string _downloadDir;
 
-    private TcpClient? _client;
-    private NetworkStream? _stream;
-    private MessageChannel? _channel;
     private ClipboardSyncService? _clipboard;
     private FileReceiver? _receiver;
 
-    public ViewerConnection(string host, int port, string password, string downloadDir)
+    public ViewerConnection(IMessageChannel channel, IDisposable? ownedTransport, string downloadDir)
     {
-        _host = host;
-        _port = port;
-        _password = password;
+        _channel = channel;
+        _ownedTransport = ownedTransport;
         _downloadDir = downloadDir;
     }
 
@@ -40,28 +34,15 @@ public sealed class ViewerConnection : IDisposable
     public event Action<string>? StatusChanged;
     public event Action? Disconnected;
 
-    /// <summary>Connects and authenticates. Returns false on wrong password or connection failure.</summary>
-    public async Task<bool> ConnectAsync(CancellationToken ct)
+    /// <summary>Receives the initial ScreenInfoMessage from the host and sets up frame/clipboard/receiver. Returns false on unexpected response.</summary>
+    public async Task<bool> InitializeAsync(CancellationToken ct)
     {
-        _client = new TcpClient();
-        await _client.ConnectAsync(_host, _port, ct);
-        _stream = _client.GetStream();
-        _channel = new MessageChannel(_stream);
-
-        StatusChanged?.Invoke("Autenticando...");
-        if (!await AuthHandshake.AuthenticateClientAsync(_channel, _password, ct))
-        {
-            StatusChanged?.Invoke("Senha incorreta.");
-            return false;
-        }
-
         var info = await _channel.ReceiveAsync(ct);
         if (info is not ScreenInfoMessage screen)
         {
             StatusChanged?.Invoke("Resposta inesperada do host.");
             return false;
         }
-
         Frame = new FrameBuffer(screen.Width, screen.Height);
         _clipboard = new ClipboardSyncService(new ClipboardSync.WpfClipboardAccess());
         _receiver = new FileReceiver(_downloadDir);
@@ -85,7 +66,7 @@ public sealed class ViewerConnection : IDisposable
                     readCts.CancelAfter(checkInterval);
                     try
                     {
-                        msg = await _channel!.ReceiveAsync(readCts.Token);
+                        msg = await _channel.ReceiveAsync(readCts.Token);
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     {
@@ -129,8 +110,8 @@ public sealed class ViewerConnection : IDisposable
         finally { Disconnected?.Invoke(); }
     }
 
-    public Task SendMouseAsync(MouseInputMessage msg) => _channel!.SendAsync(msg);
-    public Task SendKeyAsync(KeyInputMessage msg) => _channel!.SendAsync(msg);
+    public Task SendMouseAsync(MouseInputMessage msg) => _channel.SendAsync(msg);
+    public Task SendKeyAsync(KeyInputMessage msg) => _channel.SendAsync(msg);
 
     /// <summary>
     /// Sends a heartbeat every 3s so the Host's read-timeout watchdog does not tear down an
@@ -143,7 +124,7 @@ public sealed class ViewerConnection : IDisposable
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(TimeSpan.FromSeconds(3), ct);
-                await _channel!.SendAsync(new HeartbeatMessage(), ct);
+                await _channel.SendAsync(new HeartbeatMessage(), ct);
             }
         }
         catch (OperationCanceledException) { }
@@ -155,19 +136,15 @@ public sealed class ViewerConnection : IDisposable
     {
         var msg = _clipboard!.OnLocalClipboardChanged();
         if (msg is not null)
-            await _channel!.SendAsync(msg);
+            await _channel.SendAsync(msg);
     }
 
     /// <summary>Sends a local file to the host.</summary>
     public async Task SendFileAsync(string path)
     {
         foreach (var msg in new FileSender().BuildMessages(path))
-            await _channel!.SendAsync(msg);
+            await _channel.SendAsync(msg);
     }
 
-    public void Dispose()
-    {
-        _stream?.Dispose();
-        _client?.Dispose();
-    }
+    public void Dispose() => _ownedTransport?.Dispose();
 }
