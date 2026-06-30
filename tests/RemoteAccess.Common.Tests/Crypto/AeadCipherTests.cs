@@ -71,4 +71,18 @@ public class AeadCipherTests
             Assert.Equal(msg, receiver.Open(sender.Seal(msg)));
         }
     }
+
+    [Fact]
+    public void Open_Rejects_Out_Of_Order_Frame()
+    {
+        var key = Key();
+        var sender = new AeadCipher(key);
+        var receiver = new AeadCipher(key);
+
+        var f0 = sender.Seal(new byte[] { 0 });
+        var f1 = sender.Seal(new byte[] { 1 });
+
+        receiver.Open(f1); // aceita counter 1 primeiro
+        Assert.Throws<CryptographicException>(() => receiver.Open(f0)); // counter 0 < 1 → rejeita
+    }
 }

@@ -8,7 +8,7 @@ namespace RemoteAccess.Common.Crypto;
 /// Plaintext por mensagem = [1 byte MessageType][payload]. O transporte (e portanto
 /// o relay) só vê bytes selados.
 /// </summary>
-public sealed class EncryptedChannel : IMessageChannel
+public sealed class EncryptedChannel : IMessageChannel, IDisposable
 {
     private readonly IFrameTransport _transport;
     private readonly AeadCipher _sender;
@@ -39,5 +39,11 @@ public sealed class EncryptedChannel : IMessageChannel
         var type = (MessageType)plain[0];
         var payload = plain[1..];
         return MessageCodec.Decode(type, payload);
+    }
+
+    public void Dispose()
+    {
+        _sender.Dispose();
+        _receiver.Dispose();
     }
 }

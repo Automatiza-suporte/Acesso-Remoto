@@ -8,7 +8,7 @@ namespace RemoteAccess.Common.Crypto;
 /// [12 bytes nonce][ciphertext][16 bytes tag]. O lado receptor exige nonce
 /// estritamente crescente (rejeita replay/reordenação).
 /// </summary>
-public sealed class AeadCipher
+public sealed class AeadCipher : IDisposable
 {
     private const int NonceSize = 12;
     private const int TagSize = 16;
@@ -27,6 +27,8 @@ public sealed class AeadCipher
 
     public byte[] Seal(ReadOnlySpan<byte> plaintext)
     {
+        if (_sendCounter == ulong.MaxValue)
+            throw new InvalidOperationException("Contador de nonce esgotado.");
         ulong counter = _sendCounter++;
         var frame = new byte[NonceSize + plaintext.Length + TagSize];
         var nonce = frame.AsSpan(0, NonceSize);
@@ -68,4 +70,6 @@ public sealed class AeadCipher
 
     private static ulong ReadNonce(ReadOnlySpan<byte> nonce) =>
         BinaryPrimitives.ReadUInt64BigEndian(nonce.Slice(4, 8));
+
+    public void Dispose() => _gcm.Dispose();
 }
