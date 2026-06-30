@@ -1,6 +1,4 @@
 using System.IO;
-using System.Net;
-using System.Net.Sockets;
 using System.Runtime.Versioning;
 using RemoteAccess.Common;
 using RemoteAccess.Common.ClipboardSync;
@@ -13,24 +11,20 @@ using RemoteAccess.Host.Input;
 
 namespace RemoteAccess.Host.Net;
 
-/// <summary>Accepts one authenticated session and runs the send/receive loops.</summary>
+/// <summary>Roda a sessão do Host sobre um canal já conectado e cifrado.</summary>
 [SupportedOSPlatform("windows")]
 public sealed class HostConnection
 {
-    private readonly int _port;
-    private readonly string _password;
+    private readonly string _downloadDir;
     private readonly int _tileSize;
     private readonly int _quality;
     private readonly int _targetFps;
-    private readonly string _downloadDir;
     private readonly TimeSpan _readTimeout;
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(3);
 
-    public HostConnection(int port, string password, string downloadDir,
+    public HostConnection(string downloadDir,
         int tileSize = 256, int quality = 75, int targetFps = 15, TimeSpan? readTimeout = null)
     {
-        _port = port;
-        _password = password;
         _downloadDir = downloadDir;
         _tileSize = tileSize;
         _quality = quality;
@@ -40,25 +34,10 @@ public sealed class HostConnection
 
     public event Action<string>? StatusChanged;
 
-    /// <summary>Listens, accepts one client, authenticates, and runs the session until disconnect or cancellation.</summary>
-    public async Task RunAsync(CancellationToken ct)
+    public async Task RunSessionAsync(IMessageChannel channel, CancellationToken ct)
     {
-        var listener = new TcpListener(IPAddress.Any, _port);
-        listener.Start();
-        StatusChanged?.Invoke("Aguardando conexão...");
         try
         {
-            using TcpClient client = await listener.AcceptTcpClientAsync(ct);
-            listener.Stop();
-            using NetworkStream stream = client.GetStream();
-            var channel = new MessageChannel(stream);
-
-            if (!await AuthHandshake.AuthenticateAsync(channel, _password, ct))
-            {
-                StatusChanged?.Invoke("Senha incorreta. Conexão recusada.");
-                return;
-            }
-
             using var capturer = new GdiScreenCapturer();
             var (w, h) = capturer.ScreenSize;
             await channel.SendAsync(new ScreenInfoMessage(w, h), ct);
@@ -85,13 +64,9 @@ public sealed class HostConnection
         {
             StatusChanged?.Invoke("Conexão encerrada.");
         }
-        finally
-        {
-            listener.Stop();
-        }
     }
 
-    private async Task SendLoopAsync(MessageChannel channel, IScreenCapturer capturer, CancellationToken ct)
+    private async Task SendLoopAsync(IMessageChannel channel, IScreenCapturer capturer, CancellationToken ct)
     {
         var streamer = new FrameStreamer(capturer, _tileSize, _quality);
         var frameDelay = TimeSpan.FromMilliseconds(1000.0 / _targetFps);
@@ -113,10 +88,10 @@ public sealed class HostConnection
             }
         }
         catch (OperationCanceledException) { }
-        catch (IOException) { } // peer dropped
+        catch (IOException) { }
     }
 
-    private async Task ReceiveLoopAsync(MessageChannel channel, InputInjector injector,
+    private async Task ReceiveLoopAsync(IMessageChannel channel, InputInjector injector,
         ClipboardSyncService clipboard, FileReceiver receiver, CancellationTokenSource sessionCts)
     {
         var ct = sessionCts.Token;
@@ -135,11 +110,11 @@ public sealed class HostConnection
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     {
                         StatusChanged?.Invoke("Conexão perdida (sem resposta).");
-                        break; // read timed out: peer presumed gone
+                        break;
                     }
                 }
 
-                if (msg is null) break; // clean EOF
+                if (msg is null) break;
 
                 switch (msg)
                 {
