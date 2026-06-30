@@ -19,6 +19,14 @@ public sealed class PendingHost
     /// <summary>Concluído quando a sessão pareada termina.</summary>
     public TaskCompletionSource SessionEnded { get; } =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private int _sessionBegun;
+
+    /// <summary>
+    /// Árbitro atômico entre o timeout do host e o claim do viewer: devolve true
+    /// apenas para o primeiro chamador. Garante que só um lado "vence" a corrida.
+    /// </summary>
+    public bool TryBeginSession() => Interlocked.CompareExchange(ref _sessionBegun, 1, 0) == 0;
 }
 
 /// <summary>Registro em memória de hosts pendentes, indexado por código (uso único, TTL).</summary>
@@ -37,6 +45,8 @@ public sealed class PairingRegistry
     }
 
     public int PendingCount => _pending.Count;
+
+    public TimeSpan Ttl => _ttl;
 
     /// <summary>Aloca um código único e registra o host. Lança se não achar código livre.</summary>
     public PendingHost Register(IFrameTransport host)

@@ -38,13 +38,20 @@ public static class RelayConnection
         try
         {
             using var ttlCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            ttlCts.CancelAfter(TimeSpan.FromMinutes(3));
+            ttlCts.CancelAfter(registry.Ttl);
             await pending.ViewerArrived.Task.WaitAsync(ttlCts.Token);
         }
         catch (OperationCanceledException)
         {
-            registry.Remove(pending.Code);
-            return;
+            // TTL ou desconexão do host. Se o host vencer o CAS, nenhum viewer
+            // assumiu a sessão → limpa e sai. Se perder, um viewer assumiu
+            // concorrentemente → segue para aguardar o fim da sessão (não descarta
+            // o socket do host sob o pump do viewer).
+            if (pending.TryBeginSession())
+            {
+                registry.Remove(pending.Code);
+                return;
+            }
         }
 
         await pending.SessionEnded.Task;
@@ -56,6 +63,14 @@ public static class RelayConnection
         if (!registry.TryClaim(code, out var pending) || pending is null)
         {
             await viewer.SendAsync(PairingProtocol.EncodeError("NoSuchSession"), ct);
+            return;
+        }
+
+        // Arbitra contra o timeout do host: se o host já desistiu (venceu o CAS),
+        // não há sessão para estabelecer.
+        if (!pending.TryBeginSession())
+        {
+            await viewer.SendAsync(PairingProtocol.EncodeError("SessionExpired"), ct);
             return;
         }
 

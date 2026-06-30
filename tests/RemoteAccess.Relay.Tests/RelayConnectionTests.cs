@@ -50,4 +50,21 @@ public class RelayConnectionTests
         Assert.Equal(PairingOp.Error, resp.Op);
         await handler.WaitAsync(TimeSpan.FromSeconds(5));
     }
+
+    [Fact]
+    public async Task Host_Times_Out_And_Cleans_Up_When_No_Viewer_Joins()
+    {
+        var registry = new PairingRegistry(TimeSpan.FromMilliseconds(150), codeFactory: () => "555000");
+        var metrics = new RelayMetrics();
+        var (hostClient, hostRelay) = InMemoryFrameTransport.CreatePair();
+
+        await hostClient.SendAsync(PairingProtocol.EncodeRegister());
+        var handler = RelayConnection.HandleAsync(hostRelay, registry, metrics, CancellationToken.None);
+
+        Assert.Equal(PairingOp.Registered, PairingProtocol.Decode((await hostClient.ReceiveAsync())!).Op);
+
+        // Sem viewer: após o TTL, o handler retorna e a pendência é removida.
+        await handler.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, registry.PendingCount);
+    }
 }
