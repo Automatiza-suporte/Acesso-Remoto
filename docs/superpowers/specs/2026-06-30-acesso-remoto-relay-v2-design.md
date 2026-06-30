@@ -26,8 +26,10 @@ Analista (Viewer.exe) ─wss://relay:443─┘
 | Modo de conexão | **Só relay** — abandona o modo VPN/IP direto do MVP |
 | Transporte | **WebSocket sobre TLS (`wss://`) na porta 443** |
 | Criptografia | **Relay cego (E2E)** — relay só vê bytes cifrados |
-| Handshake de chave | **PAKE (SPAKE2/CPace)** com a senha; fallback **ECDH (X25519) + SAS** |
+| Handshake de chave | **ECDH P-256 (BCL) + HKDF + AES-256-GCM**, com **SAS** verificado pelos usuários. PAKE documentado como troca futura atrás de `SessionCrypto`. |
 | Escala | Single-node agora; caminho multi-node documentado, não construído (YAGNI) |
+
+> **Nota de decisão (travada na fase de plano):** o spec original previa PAKE (SPAKE2/CPace) com fallback ECDH+SAS. Ao concretizar, escolhemos **ECDH+SAS** porque o .NET BCL **não** tem PAKE de primeira classe e libs de terceiros são escassas/não auditadas — escrever PAKE à mão seria criptografia caseira de risco. O `ECDiffieHellman` (P-256) do BCL é sólido e auditável. Consequência: o pareamento **não** precisa mais separar `nameplate + segredo` (isso existia só para esconder a senha do relay no PAKE); o código volta a ser **6 dígitos simples** atribuídos pelo relay.
 
 ### Por que WebSocket/TLS na 443 (e não TCP cru ou WebRTC)
 
@@ -53,9 +55,9 @@ Responsabilidades: aceitar conexões, ler **só** o frame de pareamento, casar a
 duas pontas e virar **pump bidirecional cego**. Nunca decifra conteúdo.
 
 Unidades internas:
-- `PairingRegistry` — código/nameplate → conexão pendente, com TTL e expiração; uso único.
+- `PairingRegistry` — código de 6 dígitos → conexão pendente, com TTL e expiração; uso único.
 - `RelaySession` — dois `WebSocket` + loop de cópia bidirecional com buffers reusáveis.
-- `RateLimiter` — anti-brute-force em `REGISTER`/`JOIN` por IP.
+- `RateLimiter` — anti-brute-force em `Register`/`Join` por IP.
 - Endpoint `/health` + log estruturado (nunca loga conteúdo).
 
 ### Adições ao `RemoteAccess.Common` (reusado nas duas pontas)
@@ -63,61 +65,65 @@ Unidades internas:
 - `RelayChannel` — implementa a interface de canal atual sobre `ClientWebSocket`
   em vez de `NetworkStream`. Como o `MessageChannel` já abstrai um `Stream`
   duplex, o restante do protocolo não muda.
-- `PairingProtocol` — lado cliente: frames `REGISTER` / `JOIN`.
-- `SessionCrypto` — handshake PAKE (fallback ECDH+SAS) + derivação HKDF.
+- `PairingProtocol` — formato de fio dos frames de controle `Register` / `Registered` / `Join` / `Paired` / `Error` (compartilhado por cliente e relay).
+- `SessionCrypto` — handshake ECDH P-256 + derivação HKDF + cálculo do SAS.
 - `EncryptedChannel` — embrulha o canal cifrando/decifrando cada mensagem
   (AES-256-GCM, nonce por mensagem, número de sequência contra replay).
 
 ### Mudanças no Host (cliente) e Viewer (analista)
 
-- Novo bootstrap: `dial wss → REGISTER/JOIN → PAKE → EncryptedChannel → roda a
+- Novo bootstrap: `dial wss → Register/Join → ECDH+SAS → EncryptedChannel → roda a
   sessão existente`. `HostConnection`/`ViewerConnection` perdem o setup de
   `TcpListener`/`TcpClient` e ganham esse bootstrap.
 - Captura/input/clipboard/arquivos (o miolo do MVP) ficam **intactos**.
 
 ## Protocolo de pareamento
 
-Frames trafegam em claro **por dentro do TLS** (o relay precisa lê-los para rotear):
+Frames de controle trafegam em claro **por dentro do TLS** (o relay precisa
+lê-los para rotear); todo o resto é opaco para o relay.
 
-1. **Host conecta** → envia `REGISTER` → relay aloca um **nameplate** (vaga de
-   roteamento curta), guarda entrada pendente com TTL (~2–3 min), devolve o nameplate.
-2. **Host mostra o código completo** ao usuário = `nameplate + segredo`, onde a
-   **parte secreta é gerada localmente e NUNCA vai ao relay**.
-3. Usuário dita o código completo ao analista.
-4. **Viewer** separa as partes e envia `JOIN{nameplate}` → relay casa pelo
-   nameplate, liga os dois sockets num `RelaySession`, manda `PAIRED` aos dois e
-   vira pump cego.
+1. **Host conecta** → envia `Register` → relay **atribui um código único de 6
+   dígitos**, guarda entrada pendente com TTL (~2–3 min) e responde `Registered{code}`.
+2. **Host mostra o código de 6 dígitos** ao usuário.
+3. Usuário dita o código ao analista.
+4. **Viewer** envia `Join{code}` → relay casa pelo código, liga os dois sockets
+   num `RelaySession`, manda `Paired` aos dois e vira pump cego.
 
-**Casos de borda:** nameplate expirado/inexistente → `NO_SUCH_SESSION`; host caiu
-antes do join → limpeza; nameplate é uso único; rate-limit de `JOIN` por IP.
+O código é apenas um **token de encontro** (rendezvous): a confidencialidade vem
+do ECDH (relay passivo nunca calcula o segredo) e a defesa contra MITM ativo vem
+do SAS. Por isso o relay pode atribuir o código sem comprometer a segurança E2E.
+
+**Casos de borda:** código expirado/inexistente → `Error{NoSuchSession}`; código
+já pareado → `Error`; host caiu antes do join → limpeza; código é uso único;
+rate-limit de `Register`/`Join` por IP.
 
 ## Criptografia ponta-a-ponta
 
-- Após `PAIRED`, as duas pontas rodam um **PAKE (SPAKE2/CPace)** *através* do
-  relay, usando a **parte secreta do código** como senha. O relay repassa os bytes
-  do handshake mas **nunca soube o segredo** → não consegue MITM offline. No
-  máximo **um chute online por sessão** (~1 em 10⁶ para o segredo), e uma
-  confirmação de chave que falha **queima a sessão**.
-- O PAKE gera segredo forte → HKDF → chaves **AES-256-GCM** (uma por direção).
-  Cada mensagem do `Common` é cifrada com nonce próprio + número de sequência
-  monotônico (proteção contra replay).
-- **Resultado:** o operador do relay só vê bytes embaralhados.
+- Após `Paired`, cada ponta gera um par **ECDH efêmero P-256** (`ECDiffieHellman`
+  do BCL) e troca a chave pública *através* do relay. Cada lado deriva o segredo
+  bruto (`DeriveRawSecretAgreement`) e passa por **HKDF-SHA256** para obter chaves
+  **AES-256-GCM** (uma por direção) + material do SAS. O código de 6 dígitos entra
+  no `info` do HKDF como defesa em profundidade.
+- Cada mensagem do `Common` é cifrada com nonce próprio derivado de um **número de
+  sequência monotônico** por direção (proteção contra replay e reordenação).
+- **Relay passivo/curioso:** não tem as chaves privadas, nunca calcula o segredo
+  ECDH → só vê bytes embaralhados. É o cenário realista de um VPS próprio.
 
-**Separação roteamento × segredo:** o `nameplate` (baixa entropia) é o que o
-relay vê e usa para rotear; o `segredo` (parte restante do código) só é usado
-localmente no PAKE e jamais trafega para o relay. Isso impede que o relay,
-mesmo malicioso, recupere a senha e faça MITM.
+### SAS — defesa contra MITM ativo
 
-### Decisão de implementação do handshake
+ECDH sozinho não detecta um relay **ativamente malicioso** que faça duas trocas
+ECDH (uma com cada ponta). Para fechar isso com um código curto, derivamos um
+**SAS (Short Authentication String)** do hash do *transcript* (as duas chaves
+públicas trocadas). O SAS aparece nas duas pontas; o cliente confirma verbalmente
+com o analista que **os dois SAS batem**. Se o relay fez MITM, as chaves públicas
+vistas por cada lado diferem → SAS diferente → detectado. É o que dá a garantia
+E2E mesmo contra relay malicioso, com leve atrito de UX (uma confirmação única).
 
-- **Preferência:** PAKE (SPAKE2/CPace) — senha de 6 dígitos já fica segura, zero
-  atrito para o usuário.
-- **Fallback:** se não houver lib PAKE sólida em .NET, usar **X25519 ECDH**
-  (libsodium via NSec/Geralt) + **SAS (Short Authentication String)**: os dois
-  humanos comparam verbalmente uma vez uma palavra/número curto para detectar
-  MITM. Mais simples e auditável, com leve atrito de UX.
-- A escolha final é travada no plano de implementação (depende da disponibilidade
-  da lib); a interface `SessionCrypto` isola o resto do código dessa decisão.
+### `SessionCrypto` isola a primitiva
+
+Toda a lógica de handshake fica atrás de `SessionCrypto`/`SessionKeys`. Se no
+futuro surgir uma lib PAKE (SPAKE2/CPace) sólida e auditada em .NET, ela entra
+sem tocar no resto (eliminaria o passo de SAS). Não construído agora (YAGNI).
 
 ## Servidor relay e escala
 
@@ -137,19 +143,20 @@ mesmo malicioso, recupere a senha e faça MITM.
 - Nameplate expira por TTL; sessão derruba as duas pontas se uma cai.
 - Heartbeat existente (Viewer envia a cada 3s; watchdog de read no Host) continua
   valendo para detecção de queda.
-- Rate-limit em `REGISTER`/`JOIN`; limites de tamanho de frame; `try/finally`
+- Rate-limit em `Register`/`Join`; limites de tamanho de frame; `try/finally`
   fechando sockets sempre.
 
 ## Estratégia de testes (TDD, como no MVP)
 
-- **`Common`:** PAKE deriva chave igual nos dois lados / falha com senha errada;
-  `EncryptedChannel` round-trip + rejeita replay e adulteração; frames de
-  `PairingProtocol`.
-- **`Relay`:** `PairingRegistry` (TTL, uso único, colisão de nameplate);
+- **`Common`:** ECDH deriva a mesma chave nos dois lados; SAS igual quando as
+  chaves batem e diferente sob MITM simulado; `EncryptedChannel` round-trip +
+  rejeita replay e adulteração; frames de `PairingProtocol`.
+- **`Relay`:** `PairingRegistry` (TTL, uso único, colisão de código);
   `RelaySession` bombeia bytes opacos nos dois sentidos; `RateLimiter`.
 - **Integração:** dois `ClientWebSocket` reais contra um relay em memória
-  (Kestrel `TestServer`/porta efêmera) — register/join/pareia, PAKE, e uma
-  mensagem cifrada atravessa íntegra. Mesmo estilo dos testes de integração atuais.
+  (Kestrel `TestServer`/porta efêmera) — register/join/pareia, ECDH+SAS, e uma
+  mensagem cifrada atravessa íntegra (e o relay só observa ciphertext). Mesmo
+  estilo dos testes de integração atuais.
 - **Manual (checklist):** travessia por proxy corporativo real; latência sob rede
   ruim; deploy real com certificado TLS.
 
