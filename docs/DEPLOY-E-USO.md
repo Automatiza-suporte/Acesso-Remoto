@@ -35,6 +35,22 @@ O relay é publicado como um executável _self-contained_ para `linux-x64` (não
 (recomendo o **Caddy**, que emite e renova o certificado Let's Encrypt sozinho); o
 relay em si escuta só em `localhost`.
 
+### ⚠️ Onde cada comando roda (leia antes de tudo)
+
+Há **duas máquinas** distintas. Não confunda:
+
+| Onde | Precisa de .NET? | O que você faz lá | Comandos |
+|---|---|---|---|
+| **Windows (build)** | Sim, o **SDK .NET** | **Gerar** a pasta `publish/Relay` | `dotnet publish … -r linux-x64` (seção 1.1) |
+| **Servidor Linux** | **Não** (runtime vai embutido) | **Copiar** a pasta e **executar** o binário | `scp`, `chmod +x`, `systemctl` (seções 1.2–1.3) |
+
+Ou seja: **`dotnet publish` roda no Windows, NUNCA no servidor.** A pasta `publish/Relay`
+já foi gerada (ela existe no seu PC em `C:\repos\acesso remoto\publish\Relay`) — no
+servidor você só **copia** essa pasta e **roda** o executável `RemoteAccess.Relay` (via
+systemd). O servidor nem precisa ter .NET instalado.
+
+Fluxo: `dotnet publish` (Windows) → `scp` da pasta → `chmod +x` + `systemctl` (Linux).
+
 ### 1.0 O que copiar para o servidor (e o que NÃO copiar)
 
 Para o VPS vai **apenas a pasta publicada do relay** (`publish/Relay/`, gerada no passo
