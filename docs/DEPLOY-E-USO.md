@@ -35,6 +35,26 @@ O relay é publicado como um executável _self-contained_ para `linux-x64` (não
 (recomendo o **Caddy**, que emite e renova o certificado Let's Encrypt sozinho); o
 relay em si escuta só em `localhost`.
 
+### 1.0 O que copiar para o servidor (e o que NÃO copiar)
+
+Para o VPS vai **apenas a pasta publicada do relay** (`publish/Relay/`, gerada no passo
+1.1). É uma pasta _self-contained_ (~330 arquivos: o executável + o runtime .NET embutido
++ as DLLs do app), então **não é preciso instalar .NET no servidor**.
+
+**Copiar (a pasta inteira):**
+- ✅ `publish/Relay/` — inclui `RemoteAccess.Relay` (executável), `RemoteAccess.Relay.dll`,
+  `RemoteAccess.Common.dll`, `libcoreclr.so` e os demais arquivos do runtime. Copie a
+  **pasta toda**, não só o `.exe`/binário.
+
+**NÃO copiar:**
+- ❌ Código-fonte (`src/…`, `.sln`, etc.) — o servidor não compila nada.
+- ❌ **`relay.json`** — esse arquivo é **exclusivo do cliente e do analista**. O relay
+  **não lê `relay.json`**; ele apenas escuta conexões. Não coloque `relay.json` no VPS.
+- ❌ SDK/runtime do .NET — já vem embutido no publish self-contained.
+
+**Criado direto no servidor (não é copiado):** o serviço systemd (1.2) e o Caddyfile/
+nginx (1.3). São dois arquivos de texto que você escreve no próprio VPS.
+
 ### 1.1 Publicar o binário do relay (na sua máquina de build)
 
 ```bash
@@ -126,9 +146,58 @@ curl https://relay.suaempresa.com/health
 # → {"status":"ok",...}
 ```
 
-> **Alternativa (nginx):** se preferir nginx, faça o `proxy_pass http://127.0.0.1:8080;`
-> e inclua os cabeçalhos de upgrade de WebSocket (`Upgrade`/`Connection`), além de
-> configurar o certificado (ex.: com `certbot`). O Caddy é mais simples para este caso.
+### 1.3b Alternativa: TLS com nginx + certbot
+
+Se preferir nginx, primeiro emita o certificado (uma vez):
+
+```bash
+sudo apt install nginx certbot python3-certbot-nginx
+sudo certbot --nginx -d relay.suaempresa.com
+```
+
+Depois, no bloco do site (ex.: `/etc/nginx/sites-available/relay`), garanta o **upgrade
+de WebSocket** e timeouts longos (as sessões duram muito):
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 443 ssl;
+    server_name relay.suaempresa.com;
+
+    ssl_certificate     /etc/letsencrypt/live/relay.suaempresa.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/relay.suaempresa.com/privkey.pem;
+
+    location /ws {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 3600s;   # sessões longas não podem cair por timeout
+        proxy_send_timeout 3600s;
+    }
+
+    location /health {
+        proxy_pass http://127.0.0.1:8080;
+    }
+}
+```
+
+Recarregue: `sudo nginx -t && sudo systemctl reload nginx`. O Caddy continua sendo o
+caminho mais simples (TLS automático, sem `map`/timeouts manuais).
+
+> **Ressalva do rate-limit atrás de proxy:** o relay identifica o cliente pelo IP da
+> conexão. Como o Caddy/nginx ficam na frente, o relay vê sempre `127.0.0.1`, então o
+> limite "por IP" (`30/min`) passa a valer de forma **agregada** (por proxy), não por
+> cliente real. Na prática é aceitável para uso assistido; se um dia precisar do IP real
+> do cliente, seria necessário fazer o relay honrar `X-Forwarded-For` (via
+> `ForwardedHeaders`) — não implementado hoje.
 
 ### 1.4 A URL final do relay
 
@@ -237,6 +306,36 @@ wss://relay.suaempresa.com/ws
 - Acesso é **assistido**: o cliente precisa abrir o programa e ditar a senha a cada sessão.
 
 ---
+
+## Apêndice — Compilar os executáveis do zero
+
+Precisa do **SDK .NET** na máquina de build (a que compila; não confundir com os PCs de
+cliente/analista, que não precisam de nada). Requisitos: SDK .NET 10 (compila os alvos
+`net8.0` das pontas e o `net10.0` do relay). Na raiz do repositório:
+
+```bash
+# 1) Relay (Linux, self-contained) → publish/Relay  (é ISTO que vai para o VPS)
+dotnet publish src/RemoteAccess.Relay/RemoteAccess.Relay.csproj \
+  -c Release -r linux-x64 --self-contained true -o publish/Relay
+
+# 2) Host (Windows, exe único self-contained) → publish/Host  (vai para o cliente)
+dotnet publish src/RemoteAccess.Host/RemoteAccess.Host.csproj \
+  -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish/Host
+
+# 3) Viewer (Windows, exe único self-contained) → publish/Viewer  (vai para o analista)
+dotnet publish src/RemoteAccess.Viewer/RemoteAccess.Viewer.csproj \
+  -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish/Viewer
+```
+
+Depois, coloque um `relay.json` (com a URL do seu relay) **ao lado** do
+`RemoteAccess.Host.exe` e do `RemoteAccess.Viewer.exe`:
+
+```json
+{ "relayUrl": "wss://relay.suaempresa.com/ws" }
+```
+
+> Verifique tudo antes de distribuir com `dotnet test` (deve dar 148 testes verdes) e
+> `dotnet build -c Release`.
 
 ## O que ainda não é automatizado (checklist manual antes do primeiro uso real)
 
