@@ -6,3 +6,6 @@ bin/
 obj/
 *.user
 .vs/
+
+# Executáveis publicados (self-contained, muito grandes — não versionar)
+publish/
