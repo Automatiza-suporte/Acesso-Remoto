@@ -9,6 +9,7 @@
     <Project Path="tests/RemoteAccess.Common.Tests/RemoteAccess.Common.Tests.csproj" />
     <Project Path="tests/RemoteAccess.Host.Tests/RemoteAccess.Host.Tests.csproj" />
     <Project Path="tests/RemoteAccess.Integration.Tests/RemoteAccess.Integration.Tests.csproj" />
+    <Project Path="tests/RemoteAccess.Relay.IntegrationTests/RemoteAccess.Relay.IntegrationTests.csproj" />
     <Project Path="tests/RemoteAccess.Relay.Tests/RemoteAccess.Relay.Tests.csproj" />
     <Project Path="tests/RemoteAccess.Viewer.Tests/RemoteAccess.Viewer.Tests.csproj" />
   </Folder>
